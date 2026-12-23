@@ -1,0 +1,17 @@
+{
+  "breakpoints": [375, 768, 1280],
+  "out": "./src/bones",
+  "wait": 1500,
+  "color": "#e8dccb",
+  "darkColor": "#3a2f28",
+  "animate": "pulse",
+  "routes": [
+    "/cards",
+    "/card/MDkuEhug/edit?tab=tools",
+    "/card/MDkuEhug/edit?tab=images",
+    "/card/MDkuEhug/edit?tab=backgrounds",
+    "/card/MDkuEhug/rsvp",
+    "/c/yusri-aminah",
+    "/card/MDkuEhug/preview"
+  ]
+}

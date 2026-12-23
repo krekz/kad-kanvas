@@ -1,0 +1,90 @@
+# kad-kanvas runs two services: the app and Postgres. That is the whole deployment.
+#
+#   docker compose up -d
+#   # then open http://localhost:3100 and complete first-time setup
+#
+# Production domain: set BETTER_AUTH_URL=https://your-domain in .env
+# (single public-URL knob; localhost:3100 is the default for local runs).
+# For HTTPS termination, put Caddy, Traefik, or a tunnel in front. Kad-kanvas
+# itself only speaks HTTP.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kad-kanvas-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kadkanvas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kadkanvas}
+      POSTGRES_DATABASE: ${POSTGRES_DATABASE:-kadkanvas}
+    volumes:
+      - kad-kanvas-db:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DATABASE}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  kad-kanvas:
+    build: .
+    image: kad-kanvas:latest
+    container_name: kad-kanvas
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Lets S3 endpoints on the Docker host (MinIO, local fakes) resolve as
+    # host.docker.internal from inside the app container.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PORT: "3100"
+      POSTGRES_URL: postgres://${POSTGRES_USER:-kadkanvas}:${POSTGRES_PASSWORD:-kadkanvas}@db:5432/${POSTGRES_DATABASE:-kadkanvas}
+      UPLOAD_DIR: /app/data/uploads
+      # Storage is configured in the app, in the setup wizard and Settings. No env vars.
+      # Required. Generate with: openssl rand -hex 32
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env (openssl rand -hex 32)}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3100}
+      # Required. Generate with: openssl rand -hex 32
+      RSVP_RECEIPT_SECRET: ${RSVP_RECEIPT_SECRET:?set RSVP_RECEIPT_SECRET in .env (openssl rand -hex 32)}
+    ports:
+      - "${PORT:-3100}:3100"
+    volumes:
+      - kad-kanvas-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:3100/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Optional self-hosted S3 (MinIO) for users who want bucket storage at home.
+  #   docker compose --profile s3 up -d
+  # Then in Settings pick "S3 / R2 bucket" (recommended) with endpoint http://minio:9000.
+  minio:
+    profiles: ["s3"]
+    image: quay.io/minio/minio:latest
+    container_name: kad-kanvas-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kadkanvas}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-kadkanvas-dev}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - kad-kanvas-minio:/data
+
+volumes:
+  kad-kanvas-db:
+  kad-kanvas-data:
+  kad-kanvas-minio:
